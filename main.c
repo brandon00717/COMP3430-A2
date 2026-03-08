@@ -323,7 +323,17 @@ TaskNode *temp;
     clock_gettime(CLOCK_REALTIME, &last_boost_time);
 
     while (!mlfq_is_empty(&scheduler)) {
+        // Check if it's time for a priority boost
+        clock_gettime(CLOCK_REALTIME, &current_time);
+        if (calc_time_diff_usec(last_boost_time, current_time) >= sValue) {
+            mlfq_boost_all(&scheduler);
+            last_boost_time = current_time; // Reset the boost timer
+            // Optional: comment out this print later if it clutters the final output
+            printf("[BOOST] S-Value reached! All tasks bumped to Priority 0.\n");
+        }
+
         Task *t = mlfq_dequeue(&scheduler);
+        if (!t) continue; // Safety check
 
         // Figure out how long we *want* to run
         int run_duration = QUANTUM;
