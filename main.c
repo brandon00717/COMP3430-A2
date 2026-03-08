@@ -211,6 +211,13 @@ int mlfq_is_empty(MLFQ *mlfq) {
     return 1;
 }
 
+// Calculate the difference between two timespecs in microseconds
+static long calc_time_diff_usec(struct timespec start, struct timespec end) {
+    long seconds = end.tv_sec - start.tv_sec;
+    long nanoseconds = end.tv_nsec - start.tv_nsec;
+    return (seconds * USEC_PER_SEC) + (nanoseconds / NANOS_PER_USEC);
+}
+
 int main(int argc, char *argv[]) {
     if (argc != 4) {
         printf("Usage: %s <num_cpus> <S_value_usecs> <task_filename>\n", argv[0]);
