@@ -319,6 +319,9 @@ TaskNode *temp;
     printf("\nStarting Single-Threaded MLFQ Simulation...\n");
 
     // 2. The Scheduling Loop
+    struct timespec last_boost_time, current_time;
+    clock_gettime(CLOCK_REALTIME, &last_boost_time);
+
     while (!mlfq_is_empty(&scheduler)) {
         Task *t = mlfq_dequeue(&scheduler);
 
