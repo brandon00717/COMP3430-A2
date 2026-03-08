@@ -18,6 +18,7 @@
 #define USEC_PER_SEC   1000000
 
 #define MAX_NAME_LEN 256
+#define NUM_PRIORITY_LEVELS 4
 
 // Task struct
 typedef struct {
@@ -45,6 +46,19 @@ typedef struct  TaskNode {
     Task *task;
     struct TaskNode *next;
 } TaskNode;
+
+// A FIFO Queue to hold tasks for a specific priority level
+typedef struct {
+    TaskNode *head;
+    TaskNode *tail;
+} TaskQueue;
+
+// MLFQ Structure containing 4 queues and synchronization stuff
+typedef struct {
+    TaskQueue queues[NUM_PRIORITY_LEVELS];
+    pthread_mutex_t lock;
+    pthread_cond_t task_available;
+} MLFQ;
 
 // microsleep helper using nanosleep
 static void microsleep(unsigned int usecs) {
@@ -120,6 +134,81 @@ void free_task_list(TaskNode *head) {
     }
 }
 
+// Initialize the MLFQ and its synchronization tools
+void mlfq_init(MLFQ *mlfq) {
+    for (int i = 0; i < NUM_PRIORITY_LEVELS; i++) {
+        mlfq->queues[i].head = NULL;
+        mlfq->queues[i].tail = NULL;
+    }
+
+    // Setting up the threading tools for later
+    if (pthread_mutex_init(&mlfq->lock, NULL) != 0) {
+        perror("Mutex init failed");
+        exit(1);
+    }
+    if (pthread_cond_init(&mlfq->task_available, NULL) != 0) {
+        perror("Cond init failed");
+        exit(1);
+    }
+}
+
+// Enqueue a task into the correct priority queue
+void mlfq_enqueue(MLFQ *mlfq, Task *t) {
+    // Safety check to keep priority within bounds (0 to 3)
+    if (t->priority < 0) t->priority = 0;
+    if (t->priority >= NUM_PRIORITY_LEVELS) t->priority = NUM_PRIORITY_LEVELS - 1;
+
+    TaskNode *node = malloc(sizeof(TaskNode));
+    if (!node) {
+        perror("Memory allocation failed");
+        exit(1);
+    }
+    node->task = t;
+    node->next = NULL;
+
+    TaskQueue *q = &mlfq->queues[t->priority];
+
+    if (q->head == NULL) {
+        q->head = node;
+        q->tail = node;
+    } else {
+        q->tail->next = node;
+        q->tail = node;
+    }
+}
+
+// Dequeue the highest priority task available
+Task* mlfq_dequeue(MLFQ *mlfq) {
+    // Scan from the highest priority (0) down to lowest (3)
+    for (int i = 0; i < NUM_PRIORITY_LEVELS; i++) {
+        TaskQueue *q = &mlfq->queues[i];
+
+        if (q->head != NULL) {
+            TaskNode *temp = q->head;
+            Task *t = temp->task;
+
+            q->head = q->head->next;
+            if (q->head == NULL) {
+                q->tail = NULL;
+            }
+
+            free(temp); // Free the node, but return the task pointer
+            return t;
+        }
+    }
+    return NULL; // All queues are empty
+}
+
+// Returns 1 if all queues are empty, 0 otherwise
+int mlfq_is_empty(MLFQ *mlfq) {
+    for (int i = 0; i < NUM_PRIORITY_LEVELS; i++) {
+        if (mlfq->queues[i].head != NULL) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 int main(int argc, char *argv[]) {
     if (argc != 4) {
         printf("Usage: %s <num_cpus> <S_value_usecs> <task_filename>\n", argv[0]);
@@ -139,24 +228,53 @@ int main(int argc, char *argv[]) {
     (void)sValue;
     (void)numCpus;
 
-    //-- Task Parser Test --
-    printf("Parsing tasks from: %s\n\n", taskFilename);
-    TaskNode *parsed_list = parse_tasks(taskFilename);
-    TaskNode *current = parsed_list;
+    // //-- Task Parser Test ---------------------------------------------------------------
+    // printf("Parsing tasks from: %s\n\n", taskFilename);
+    // TaskNode *parsed_list = parse_tasks(taskFilename);
+    // TaskNode *current = parsed_list;
+    //
+    // // Print to verify correctness
+    // while (current != NULL) {
+    //     if (current->task->is_delay) {
+    //         printf("[MARKER] DELAY for %d ms\n", current->task->delay_time);
+    //     } else {
+    //         printf("[TASK] Name: %s | Type: %d | Length: %d | IO_Odds: %d\n",
+    //                current->task->name,
+    //                current->task->type,
+    //                current->task->remaining_time,
+    //                current->task->odds_of_io);
+    //     }
+    //     current = current->next;
+    // }
 
-    // Print to verify correctness
-    while (current != NULL) {
-        if (current->task->is_delay) {
-            printf("[MARKER] DELAY for %d ms\n", current->task->delay_time);
-        } else {
-            printf("[TASK] Name: %s | Type: %d | Length: %d | IO_Odds: %d\n",
-                   current->task->name,
-                   current->task->type,
-                   current->task->remaining_time,
-                   current->task->odds_of_io);
-        }
-        current = current->next;
-    }
+    // //-- MLFQ Setup test Test ---------------------------------------------------------------
+    // printf("Parsing tasks from: %s\n", taskFilename);
+    // TaskNode *parsed_list = parse_tasks(taskFilename);
+    //
+    // MLFQ scheduler;
+    // mlfq_init(&scheduler);
+    //
+    // // Load tasks into the MLFQ
+    // TaskNode *current = parsed_list;
+    // int task_counter = 0;
+    //
+    // while (current != NULL) {
+    //     if (!current->task->is_delay) {
+    //         // For testing: artificially assign priorities so we can see if dequeue grabs priority 0 first
+    //         current->task->priority = task_counter % NUM_PRIORITY_LEVELS;
+    //         mlfq_enqueue(&scheduler, current->task);
+    //         task_counter++;
+    //     }
+    //     current = current->next;
+    // }
+    //
+    // printf("\nDequeueing tasks (Should print all Priority 0, then 1, 2, 3):\n");
+    // while (!mlfq_is_empty(&scheduler)) {
+    //     Task *t = mlfq_dequeue(&scheduler);
+    //     if (t) {
+    //         printf("[DEQUEUED] Prio: %d | Name: %s | Length: %d\n", t->priority, t->name, t->remaining_time);
+    //     }
+    // }
 
     // Clean up memory
     free_task_list(parsed_list);
