@@ -443,6 +443,44 @@ int main(int argc, char *argv[]) {
     pthread_join(readerThread, NULL);
 
     printf("Supervisor: All threads exited. Simulation successful.\n");
+    long total_turnaround[4] = {0};
+    long total_response[4] = {0};
+    int type_counts[4] = {0};
+
+    TaskNode *curr = done_head;
+    while (curr != NULL) {
+        Task *t = curr->task;
+        long turnaround = calc_time_diff_usec(t->arrival_time, t->completion_time);
+        long response = calc_time_diff_usec(t->arrival_time, t->first_run_time);
+
+        if (t->type >= 0 && t->type < 4) {
+            total_turnaround[t->type] += turnaround;
+            total_response[t->type] += response;
+            type_counts[t->type]++;
+        }
+        curr = curr->next;
+    }
+
+    printf("\nUsing mlfq with %d CPUs.\n\n", numCpus);
+
+    printf("Average turnaround time per type:\n");
+    for (int i = 0; i < 4; i++) {
+        if (type_counts[i] > 0) {
+            printf("    Type %d: %ld usec\n", i, total_turnaround[i] / type_counts[i]);
+        } else {
+            printf("    Type %d: N/A\n", i);
+        }
+    }
+
+    printf("\nAverage response time per type:\n");
+    for (int i = 0; i < 4; i++) {
+        if (type_counts[i] > 0) {
+            printf("    Type %d: %ld usec\n", i, total_response[i] / type_counts[i]);
+        } else {
+            printf("    Type %d: N/A\n", i);
+        }
+    }
+
     // Clean up memory
     free_task_list(done_head);
     return 0;
