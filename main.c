@@ -78,8 +78,8 @@ TaskNode *done_head = NULL;
 TaskNode *done_tail = NULL;
 pthread_mutex_t done_lock = PTHREAD_MUTEX_INITIALIZER; // Protects the done list
 
-int tasks_in_flight = 0; // Supervisor watches this to know when to shutdown
-int reader_done = 0;     // Tracks if file parsing is finished
+volatile int tasks_in_flight = 0; // Supervisor watches this to know when to shutdown
+volatile int reader_done = 0;     // Tracks if file parsing is finished
 
 // Shared Timing State
 struct timespec last_boost_time;
