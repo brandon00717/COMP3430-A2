@@ -64,6 +64,27 @@ typedef struct {
     pthread_cond_t task_available;
 } MLFQ;
 
+pthread_t cpuThreads[MAX_CPUS];
+volatile int cpuKeepAliveFlags[MAX_CPUS];
+
+// Struct to pass ID to thread
+typedef struct {
+    int id;
+} cpuArgs;
+
+// Shared OS State
+MLFQ scheduler;
+TaskNode *done_head = NULL;
+TaskNode *done_tail = NULL;
+pthread_mutex_t done_lock = PTHREAD_MUTEX_INITIALIZER; // Protects the done list
+
+int tasks_in_flight = 0; // Supervisor watches this to know when to shutdown
+int reader_done = 0;     // Tracks if file parsing is finished
+
+// Shared Timing State
+struct timespec last_boost_time;
+int global_S_value = 0;
+
 // microsleep helper using nanosleep
 static void microsleep(unsigned int usecs) {
     struct timespec ts;
