@@ -208,7 +208,16 @@ void mlfq_boost_all(MLFQ *mlfq) {
         }
     }
 }
-
+// helper function to free the parsed list
+void free_task_list(TaskNode *head) {
+    TaskNode *current = head;
+    while (current != NULL) {
+        TaskNode *next = current->next;
+        free(current->task);
+        free(current);
+        current = next;
+    }
+}
 // The task the CPU thread performs
 void* cpuRoutine(void* arg) {
     cpuArgs* args = (cpuArgs*)arg;
