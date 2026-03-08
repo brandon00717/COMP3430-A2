@@ -55,7 +55,7 @@ typedef struct {
 
 // MLFQ Structure containing 4 queues and synchronization stuff
 typedef struct {
-    TaskNode queues[NUM_PRIORITY_LEVELS];
+    TaskQueue queues[NUM_PRIORITY_LEVELS];
     pthread_mutex_t lock;
     pthread_cond_t task_available;
 } MLFQ;
