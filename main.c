@@ -18,6 +18,7 @@
 #define USEC_PER_SEC   1000000
 
 #define MAX_NAME_LEN 256
+#define NUM_PRIORITY_LEVELS 4
 
 // Task struct
 typedef struct {
