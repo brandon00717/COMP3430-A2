@@ -102,8 +102,6 @@ void mlfq_init(MLFQ *mlfq) {
         mlfq->queues[i].head = NULL;
         mlfq->queues[i].tail = NULL;
     }
-
-    // Setting up the threading tools for later
     if (pthread_mutex_init(&mlfq->lock, NULL) != 0) {
         perror("Mutex init failed");
         exit(1);
@@ -119,7 +117,6 @@ void mlfq_enqueue(MLFQ *mlfq, Task *t) {
     // Safety check to keep priority within bounds (0 to 3)
     if (t->priority < 0) t->priority = 0;
     if (t->priority >= NUM_PRIORITY_LEVELS) t->priority = NUM_PRIORITY_LEVELS - 1;
-
     TaskNode *node = malloc(sizeof(TaskNode));
     if (!node) {
         perror("Memory allocation failed");
@@ -127,9 +124,7 @@ void mlfq_enqueue(MLFQ *mlfq, Task *t) {
     }
     node->task = t;
     node->next = NULL;
-
     TaskQueue *q = &mlfq->queues[t->priority];
-
     if (q->head == NULL) {
         q->head = node;
         q->tail = node;
@@ -171,60 +166,6 @@ int mlfq_is_empty(MLFQ *mlfq) {
     return 1;
 }
 
-// The task the Reader thread performs
-void* readerRoutine(void* arg) {
-    char* filename = (char*)arg;
-
-    FILE *fp = fopen(filename, "r");
-    if (!fp) {
-        perror("Error opening task file");
-        exit(1);
-    }
-
-    char line[256];
-    while (fgets(line, sizeof(line), fp)) {
-        line[strcspn(line, "\n")] = 0; // Strip newline
-        if (strlen(line) == 0) continue;
-
-        if (strncmp(line, "DELAY", 5) == 0) {
-            int delay_ms;
-            sscanf(line, "DELAY %d", &delay_ms);
-            printf("[READER] Pausing for %d ms...\n", delay_ms);
-            // DELAY is in milliseconds, microsleep needs microseconds
-            microsleep(delay_ms * 1000);
-        } else {
-            Task *t = calloc(1, sizeof(Task));
-            sscanf(line, "%s %d %d %d", t->name, &t->type, &t->remaining_time, &t->odds_of_io);
-
-            t->total_time = t->remaining_time;
-            t->priority = 0;
-            t->time_at_level = 0;
-            t->has_run = 0;
-            t->is_delay = 0;
-
-            // Record exact arrival time for later
-            clock_gettime(CLOCK_REALTIME, &t->arrival_time);
-
-            // Lock the queue, enqueue, wake a CPU, unlock
-            pthread_mutex_lock(&scheduler.lock);
-            mlfq_enqueue(&scheduler, t);
-            pthread_cond_signal(&scheduler.task_available);
-            pthread_mutex_unlock(&scheduler.lock);
-        }
-    }
-
-    fclose(fp);
-
-    // Tell the supervisor and CPUs that the file is fully read
-    pthread_mutex_lock(&scheduler.lock);
-    reader_done = 1;
-    pthread_cond_broadcast(&scheduler.task_available);
-    pthread_mutex_unlock(&scheduler.lock);
-
-    printf("[READER] Finished parsing file. Exiting.\n");
-    return NULL;
-}
-
 // Calculate the difference between two timespecs in microseconds
 static long calc_time_diff_usec(struct timespec start, struct timespec end) {
     long seconds = end.tv_sec - start.tv_sec;
@@ -232,37 +173,30 @@ static long calc_time_diff_usec(struct timespec start, struct timespec end) {
     return (seconds * USEC_PER_SEC) + (nanoseconds / NANOS_PER_USEC);
 }
 
-// Move all tasks from queues 1-3 into queue 0 and reset their time_at_level
-void mlfq_boost_all(MLFQ *mlfq) {
-    for (int i = 1; i < NUM_PRIORITY_LEVELS; i++) {
-        TaskQueue *q = &mlfq->queues[i];
-
-        while (q->head != NULL) {
-            // Pop node from the current queue
-            TaskNode *temp = q->head;
-            q->head = q->head->next;
-            if (q->head == NULL) {
-                q->tail = NULL;
-            }
-
-            // Update the task properties
-            Task *t = temp->task;
-            t->priority = 0;
-            t->time_at_level = 0;
-
-            // Push the node directly into queue 0
-            TaskQueue *q0 = &mlfq->queues[0];
-            temp->next = NULL;
-            if (q0->head == NULL) {
-                q0->head = q0->tail = temp;
-            } else {
-                q0->tail->next = temp;
-                q0->tail = temp;
-            }
-        }
+// Drain all tasks from a lower queue into queue 0, resetting their priority
+static void drain_queue_to_top(MLFQ *mlfq, int level) {
+    TaskQueue *src = &mlfq->queues[level];
+    TaskQueue *dst = &mlfq->queues[0];
+    while (src->head != NULL) {
+        TaskNode *node = src->head;
+        src->head = src->head->next;
+        if (src->head == NULL) src->tail = NULL;
+        node->task->priority = 0;
+        node->task->time_at_level = 0;
+        node->next = NULL;
+        if (dst->head == NULL) dst->head = dst->tail = node;
+        else { dst->tail->next = node; dst->tail = node; }
     }
 }
-// helper function to free the parsed list
+
+// Move all tasks from queues 1-3 into queue 0
+void mlfq_boost_all(MLFQ *mlfq) {
+    for (int i = 1; i < NUM_PRIORITY_LEVELS; i++) {
+        drain_queue_to_top(mlfq, i);
+    }
+}
+
+// Helper function to free the parsed list
 void free_task_list(TaskNode *head) {
     TaskNode *current = head;
     while (current != NULL) {
@@ -272,127 +206,185 @@ void free_task_list(TaskNode *head) {
         current = next;
     }
 }
+
+// Parse a task line and enqueue it into the scheduler
+static void parse_and_submit_task(const char *line) {
+    Task *t = calloc(1, sizeof(Task));
+    sscanf(line, "%s %d %d %d", t->name, &t->type, &t->remaining_time, &t->odds_of_io);
+    t->total_time = t->remaining_time;
+    t->priority = 0;
+    t->time_at_level = 0;
+    t->has_run = 0;
+    t->is_delay = 0;
+    clock_gettime(CLOCK_REALTIME, &t->arrival_time);
+    pthread_mutex_lock(&scheduler.lock);
+    mlfq_enqueue(&scheduler, t);
+    pthread_cond_signal(&scheduler.task_available);
+    pthread_mutex_unlock(&scheduler.lock);
+}
+
+// Signal that the reader thread has finished parsing the file
+static void signal_reader_complete(void) {
+    pthread_mutex_lock(&scheduler.lock);
+    reader_done = 1;
+    pthread_cond_broadcast(&scheduler.task_available);
+    pthread_mutex_unlock(&scheduler.lock);
+}
+
+// Process a single line from the input file (DELAY or task)
+static void process_input_line(const char *line) {
+    if (strncmp(line, "DELAY", 5) == 0) {
+        int delay_ms;
+        sscanf(line, "DELAY %d", &delay_ms);
+        printf("[READER] Pausing for %d ms...\n", delay_ms);
+        // DELAY is in milliseconds, microsleep needs microseconds
+        microsleep(delay_ms * 1000);
+    } else {
+        parse_and_submit_task(line);
+    }
+}
+
+// The task the Reader thread performs
+void* readerRoutine(void* arg) {
+    char* filename = (char*)arg;
+    FILE *fp = fopen(filename, "r");
+    if (!fp) {
+        perror("Error opening task file");
+        exit(1);
+    }
+    char line[256];
+    while (fgets(line, sizeof(line), fp)) {
+        line[strcspn(line, "\n")] = 0;
+        if (strlen(line) == 0) continue;
+        process_input_line(line);
+    }
+    fclose(fp);
+    signal_reader_complete();
+    printf("[READER] Finished parsing file. Exiting.\n");
+    return NULL;
+}
+
+// Check if priority boost is needed and execute it (called while holding lock)
+static void check_priority_boost(void) {
+    struct timespec current_time;
+    clock_gettime(CLOCK_REALTIME, &current_time);
+    if (calc_time_diff_usec(last_boost_time, current_time) >= global_S_value) {
+        mlfq_boost_all(&scheduler);
+        last_boost_time = current_time;
+    }
+}
+
+// Simulate running a task for one quantum, returns actual run duration
+static int simulate_task_quantum(Task *t, unsigned int *seed) {
+    int run_duration = QUANTUM;
+    if (t->remaining_time < run_duration) run_duration = t->remaining_time;
+    if ((rand_r(seed) % 100) < t->odds_of_io) {
+        if (run_duration > 0) run_duration = rand_r(seed) % (run_duration + 1);
+    }
+    microsleep(run_duration);
+    return run_duration;
+}
+
+// Add a completed task to the done list
+static void add_to_done_list(Task *t) {
+    pthread_mutex_lock(&done_lock);
+    TaskNode *node = malloc(sizeof(TaskNode));
+    node->task = t;
+    node->next = NULL;
+    if (!done_head) done_head = done_tail = node;
+    else { done_tail->next = node; done_tail = node; }
+    pthread_mutex_unlock(&done_lock);
+}
+
+// Handle task after quantum: complete it or re-enqueue with priority adjustment
+static void handle_post_quantum(Task *t, int cpuId) {
+    pthread_mutex_lock(&scheduler.lock);
+    tasks_in_flight--;
+    if (t->remaining_time <= 0) {
+        clock_gettime(CLOCK_REALTIME, &t->completion_time);
+        printf("[CPU %d DONE] Task: %-15s | Final Prio: %d\n", cpuId, t->name, t->priority);
+        pthread_mutex_unlock(&scheduler.lock);
+        add_to_done_list(t);
+    } else {
+        if (t->time_at_level >= TIME_ALLOTMENT) {
+            if (t->priority < NUM_PRIORITY_LEVELS - 1) t->priority++;
+            t->time_at_level = 0;
+        }
+        mlfq_enqueue(&scheduler, t);
+        pthread_cond_signal(&scheduler.task_available);
+        pthread_mutex_unlock(&scheduler.lock);
+    }
+}
+
+// Wait for a task from the scheduler, sets should_exit if thread should terminate
+static Task* cpu_acquire_task(int myId, int *should_exit) {
+    *should_exit = 0;
+    pthread_mutex_lock(&scheduler.lock);
+    while (mlfq_is_empty(&scheduler) && cpuKeepAliveFlags[myId]) {
+        pthread_cond_wait(&scheduler.task_available, &scheduler.lock);
+    }
+    if (!cpuKeepAliveFlags[myId] && mlfq_is_empty(&scheduler)) {
+        pthread_mutex_unlock(&scheduler.lock);
+        *should_exit = 1;
+        return NULL;
+    }
+    check_priority_boost();
+    Task *t = mlfq_dequeue(&scheduler);
+    if (t) tasks_in_flight++;
+    pthread_mutex_unlock(&scheduler.lock);
+    return t;
+}
+
+// Run one quantum on a task: record first run, simulate, then complete or re-enqueue
+static void execute_task_quantum(Task *t, unsigned int *seed, int cpuId) {
+    if (t->has_run == 0) {
+        clock_gettime(CLOCK_REALTIME, &t->first_run_time);
+        t->has_run = 1;
+    }
+    int run_duration = simulate_task_quantum(t, seed);
+    t->remaining_time -= run_duration;
+    t->time_at_level += run_duration;
+    handle_post_quantum(t, cpuId);
+}
+
 // The task the CPU thread performs
 void* cpuRoutine(void* arg) {
     cpuArgs* args = (cpuArgs*)arg;
     int myId = args->id;
-    free(args); // Clean up the argument struct
-
+    free(args);
     printf("CPU %d: Online and ready.\n", myId);
-
-    // Thread-safe random seed for this specific CPU
     unsigned int seed = time(NULL) ^ myId;
-
-    // 1. Work Loop: check our specific keepAlive flag
     while (cpuKeepAliveFlags[myId]) {
-        pthread_mutex_lock(&scheduler.lock);
-
-        // Wait if queue is empty. We wake up if a task arrives OR if supervisor says stop.
-        while (mlfq_is_empty(&scheduler) && cpuKeepAliveFlags[myId]) {
-            pthread_cond_wait(&scheduler.task_available, &scheduler.lock);
-        }
-
-        // If we woke up because we were told to die, unlock and break
-        if (!cpuKeepAliveFlags[myId] && mlfq_is_empty(&scheduler)) {
-            pthread_mutex_unlock(&scheduler.lock);
-            break;
-        }
-
-        // Boost Check: Only the thread that acquires the lock checks and executes this
-        struct timespec current_time;
-        clock_gettime(CLOCK_REALTIME, &current_time);
-        if (calc_time_diff_usec(last_boost_time, current_time) >= global_S_value) {
-            mlfq_boost_all(&scheduler);
-            last_boost_time = current_time;
-        }
-
-        // Dequeue task and update in-flight counter
-        Task *t = mlfq_dequeue(&scheduler);
-        if (t) {
-            tasks_in_flight++;
-        }
-
-        pthread_mutex_unlock(&scheduler.lock);
-
-        if (!t) continue; // Safety check
-
-        int run_duration = QUANTUM;
-        if (t->remaining_time < run_duration) run_duration = t->remaining_time;
-
-        if ((rand_r(&seed) % 100) < t->odds_of_io) {
-            if (run_duration > 0) run_duration = rand_r(&seed) % (run_duration + 1);
-        }
-
-        microsleep(run_duration);
-
-        t->remaining_time -= run_duration;
-        t->time_at_level += run_duration;
-
-        pthread_mutex_lock(&scheduler.lock);
-        tasks_in_flight--;
-
-        if (t->remaining_time <= 0) {
-            printf("[CPU %d DONE] Task: %-15s | Final Prio: %d\n", myId, t->name, t->priority);
-
-            pthread_mutex_unlock(&scheduler.lock);
-
-            // Add to done list using its own specific lock
-            pthread_mutex_lock(&done_lock);
-            TaskNode *node = malloc(sizeof(TaskNode));
-            node->task = t;
-            node->next = NULL;
-            if (!done_head) done_head = done_tail = node;
-            else { done_tail->next = node; done_tail = node; }
-            pthread_mutex_unlock(&done_lock);
-        } else {
-            if (t->time_at_level >= TIME_ALLOTMENT) {
-                if (t->priority < NUM_PRIORITY_LEVELS - 1) t->priority++;
-                t->time_at_level = 0;
-            }
-            mlfq_enqueue(&scheduler, t);
-            pthread_cond_signal(&scheduler.task_available); // Wake up another CPU if one is sleeping
-            pthread_mutex_unlock(&scheduler.lock);
-        }
+        int should_exit;
+        Task *t = cpu_acquire_task(myId, &should_exit);
+        if (should_exit) break;
+        if (!t) continue;
+        execute_task_quantum(t, &seed, myId);
     }
-
-    // 2. Cleanup and Exit
     printf("CPU %d: Shutting down.\n", myId);
     return NULL;
 }
 
-int main(int argc, char *argv[]) {
+// Parse and validate command line arguments
+static void parse_arguments(int argc, char *argv[], int *numCpus, int *sValue, char **taskFilename) {
     if (argc != 4) {
         printf("Usage: %s <num_cpus> <S_value_usecs> <task_filename>\n", argv[0]);
         exit(1);
     }
+    *numCpus = atoi(argv[1]);
+    *sValue = atoi(argv[2]);
+    *taskFilename = argv[3];
+    printf("Number of CPUs: %d\n", *numCpus);
+    printf("S value (microseconds): %d\n", *sValue);
+    printf("Task filename: %s\n", *taskFilename);
+}
 
-    int numCpus = atoi(argv[1]);
-    int sValue = atoi(argv[2]);
-    char *taskFilename = argv[3];
-
-    printf("Number of CPUs: %d\n", numCpus);
-    printf("S value (microseconds): %d\n", sValue);
-    printf("Task filename: %s\n", taskFilename);
-
-
-
-    // MLFQ Loop
-    printf("Parsing tasks from: %s\n", taskFilename);
-    mlfq_init(&scheduler);
-    global_S_value = sValue;
-    reader_done = 0; // The reader is now active!
-
-    printf("\nStarting Multi-Threaded MLFQ with %d CPUs...\n", numCpus);
-    clock_gettime(CLOCK_REALTIME, &last_boost_time);
-
-    // 1. Spawn the Reader thread
-    pthread_t readerThread;
-    if (pthread_create(&readerThread, NULL, readerRoutine, (void*)taskFilename) != 0) {
+// Spawn reader thread and CPU worker threads
+static void spawn_threads(int numCpus, char *taskFilename, pthread_t *readerThread) {
+    if (pthread_create(readerThread, NULL, readerRoutine, (void*)taskFilename) != 0) {
         perror("Failed to create reader thread");
         exit(1);
     }
-
-    // 2. Spin up the CPU threads
     for (int i = 0; i < numCpus; i++) {
         cpuArgs* args = malloc(sizeof(cpuArgs));
         args->id = i;
@@ -402,41 +394,85 @@ int main(int argc, char *argv[]) {
             exit(1);
         }
     }
+}
 
-    // 2. Supervisor Loop: Wait until everything is completely finished
+// Wait until all tasks are processed
+static void supervisor_wait_loop(void) {
     while (1) {
         pthread_mutex_lock(&scheduler.lock);
         int empty = mlfq_is_empty(&scheduler);
         int in_flight = tasks_in_flight;
-        int is_reader_finished = reader_done; // Read this safely inside the lock!
+        int is_reader_finished = reader_done;
         pthread_mutex_unlock(&scheduler.lock);
-
-        if (is_reader_finished && empty && in_flight == 0) {
-            break; // All work is done!
-        }
-        // Supervisor sleeps while CPUs work
-        microsleep(100000); // 100ms
+        if (is_reader_finished && empty && in_flight == 0) break;
+        microsleep(100000);
     }
+}
 
-    // 3. Scale down to 0 to join everyone
+// Signal all CPU threads to stop and join all threads
+static void shutdown_threads(int numCpus, pthread_t readerThread) {
     printf("\nSupervisor: All work complete. Joining CPUs...\n");
-
-    // Lock the mutex BEFORE changing flags and broadcasting!
     pthread_mutex_lock(&scheduler.lock);
     for (int i = 0; i < numCpus; i++) {
         cpuKeepAliveFlags[i] = 0;
     }
     pthread_cond_broadcast(&scheduler.task_available);
     pthread_mutex_unlock(&scheduler.lock);
-
-    // Now safely join
     for (int i = 0; i < numCpus; i++) {
         pthread_join(cpuThreads[i], NULL);
     }
     pthread_join(readerThread, NULL);
-
     printf("Supervisor: All threads exited. Simulation successful.\n");
-    // Clean up memory
+}
+
+// Print average time stats for a given metric across task types
+static void print_time_stats(const char *label, long totals[], int counts[]) {
+    printf("Average %s time per type:\n", label);
+    for (int i = 0; i < 4; i++) {
+        if (counts[i] > 0)
+            printf("    Type %d: %ld usec\n", i, totals[i] / counts[i]);
+        else
+            printf("    Type %d: N/A\n", i);
+    }
+}
+
+// Calculate and print average turnaround and response times per task type
+static void print_report(int numCpus) {
+    long total_turnaround[4] = {0};
+    long total_response[4] = {0};
+    int type_counts[4] = {0};
+    TaskNode *curr = done_head;
+    while (curr != NULL) {
+        Task *t = curr->task;
+        long turnaround = calc_time_diff_usec(t->arrival_time, t->completion_time);
+        long response = calc_time_diff_usec(t->arrival_time, t->first_run_time);
+        if (t->type >= 0 && t->type < 4) {
+            total_turnaround[t->type] += turnaround;
+            total_response[t->type] += response;
+            type_counts[t->type]++;
+        }
+        curr = curr->next;
+    }
+    printf("\nUsing mlfq with %d CPUs.\n\n", numCpus);
+    print_time_stats("turnaround", total_turnaround, type_counts);
+    print_time_stats("response", total_response, type_counts);
+}
+
+int main(int argc, char *argv[]) {
+    int numCpus, sValue;
+    char *taskFilename;
+    parse_arguments(argc, argv, &numCpus, &sValue, &taskFilename);
+    printf("Parsing tasks from: %s\n", taskFilename);
+    mlfq_init(&scheduler);
+    global_S_value = sValue;
+    reader_done = 0;
+    printf("\nStarting Multi-Threaded MLFQ with %d CPUs...\n", numCpus);
+    clock_gettime(CLOCK_REALTIME, &last_boost_time);
+    pthread_t readerThread;
+    spawn_threads(numCpus, taskFilename, &readerThread);
+    supervisor_wait_loop();
+    shutdown_threads(numCpus, readerThread);
+    print_report(numCpus);
     free_task_list(done_head);
     return 0;
 }
