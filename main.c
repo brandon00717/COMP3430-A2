@@ -47,6 +47,19 @@ typedef struct  TaskNode {
     struct TaskNode *next;
 } TaskNode;
 
+// A FIFO Queue to hold tasks for a specific priority level
+typedef struct {
+    TaskNode *head;
+    TaskNode *tail;
+} TaskQueue;
+
+// MLFQ Structure containing 4 queues and synchronization stuff
+typedef struct {
+    TaskNode queues[NUM_PRIORITY_LEVELS];
+    pthread_mutex_t lock;
+    pthread_cond_t task_available;
+} MLFQ;
+
 // microsleep helper using nanosleep
 static void microsleep(unsigned int usecs) {
     struct timespec ts;
