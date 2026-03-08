@@ -134,6 +134,24 @@ void free_task_list(TaskNode *head) {
     }
 }
 
+// Initialize the MLFQ and its synchronization tools
+void mlfq_init(MLFQ *mlfq) {
+    for (int i = 0; i < NUM_PRIORITY_LEVELS; i++) {
+        mlfq->queues[i].head = NULL;
+        mlfq->queues[i].tail = NULL;
+    }
+
+    // Setting up the threading tools for later
+    if (pthread_mutex_init(&mlfq->lock, NULL) != 0) {
+        perror("Mutex init failed");
+        exit(1);
+    }
+    if (pthread_cond_init(&mlfq->task_available, NULL) != 0) {
+        perror("Cond init failed");
+        exit(1);
+    }
+}
+
 int main(int argc, char *argv[]) {
     if (argc != 4) {
         printf("Usage: %s <num_cpus> <S_value_usecs> <task_filename>\n", argv[0]);
