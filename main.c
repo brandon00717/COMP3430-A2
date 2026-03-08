@@ -374,44 +374,29 @@ int main(int argc, char *argv[]) {
     printf("S value (microseconds): %d\n", sValue);
     printf("Task filename: %s\n", taskFilename);
 
-   
+
 
     // MLFQ Loop
     printf("Parsing tasks from: %s\n", taskFilename);
-    TaskNode *parsed_list = parse_tasks(taskFilename);
-
     mlfq_init(&scheduler);
     global_S_value = sValue;
-
-    // 1. Load all non-DELAY tasks into Priority 0
-    TaskNode *current = parsed_list;
-    while (current != NULL) {
-        if (!current->task->is_delay) {
-            current->task->priority = 0;
-            current->task->time_at_level = 0;
-            mlfq_enqueue(&scheduler, current->task);
-        }
-        current = current->next;
-    }
-
-    // Free parsed list nodes
-    TaskNode *temp;
-    while (parsed_list != NULL) {
-        temp = parsed_list;
-        parsed_list = parsed_list->next;
-        free(temp); // Freeing the node wrapper, NOT the task
-    }
-    reader_done = 1;
+    reader_done = 0; // The reader is now active!
 
     printf("\nStarting Multi-Threaded MLFQ with %d CPUs...\n", numCpus);
     clock_gettime(CLOCK_REALTIME, &last_boost_time);
 
-    // 1. Spin up the CPU threads
+    // 1. Spawn the Reader thread
+    pthread_t readerThread;
+    if (pthread_create(&readerThread, NULL, readerRoutine, (void*)taskFilename) != 0) {
+        perror("Failed to create reader thread");
+        exit(1);
+    }
+
+    // 2. Spin up the CPU threads
     for (int i = 0; i < numCpus; i++) {
         cpuArgs* args = malloc(sizeof(cpuArgs));
         args->id = i;
         cpuKeepAliveFlags[i] = 1;
-
         if (pthread_create(&cpuThreads[i], NULL, cpuRoutine, args) != 0) {
             perror("Failed to create CPU thread");
             exit(1);
@@ -423,9 +408,10 @@ int main(int argc, char *argv[]) {
         pthread_mutex_lock(&scheduler.lock);
         int empty = mlfq_is_empty(&scheduler);
         int in_flight = tasks_in_flight;
+        int is_reader_finished = reader_done; // Read this safely inside the lock!
         pthread_mutex_unlock(&scheduler.lock);
 
-        if (reader_done && empty && in_flight == 0) {
+        if (is_reader_finished && empty && in_flight == 0) {
             break; // All work is done!
         }
         // Supervisor sleeps while CPUs work
@@ -447,9 +433,9 @@ int main(int argc, char *argv[]) {
     for (int i = 0; i < numCpus; i++) {
         pthread_join(cpuThreads[i], NULL);
     }
+    pthread_join(readerThread, NULL);
 
     printf("Supervisor: All threads exited. Simulation successful.\n");
-
     // Clean up memory
     free_task_list(done_head);
     return 0;
