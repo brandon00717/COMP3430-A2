@@ -9,6 +9,7 @@
 //
 //-----------------------------------------
 
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -21,6 +22,7 @@
 #define NUM_PRIORITY_LEVELS 4
 #define QUANTUM 50
 #define TIME_ALLOTMENT 200
+#define MAX_CPUS 64
 
 // Task struct
 typedef struct {
@@ -218,6 +220,37 @@ static long calc_time_diff_usec(struct timespec start, struct timespec end) {
     return (seconds * USEC_PER_SEC) + (nanoseconds / NANOS_PER_USEC);
 }
 
+// Move all tasks from queues 1-3 into queue 0 and reset their time_at_level
+void mlfq_boost_all(MLFQ *mlfq) {
+    for (int i = 1; i < NUM_PRIORITY_LEVELS; i++) {
+        TaskQueue *q = &mlfq->queues[i];
+
+        while (q->head != NULL) {
+            // Pop node from the current queue
+            TaskNode *temp = q->head;
+            q->head = q->head->next;
+            if (q->head == NULL) {
+                q->tail = NULL;
+            }
+
+            // Update the task properties
+            Task *t = temp->task;
+            t->priority = 0;
+            t->time_at_level = 0;
+
+            // Push the node directly into queue 0
+            TaskQueue *q0 = &mlfq->queues[0];
+            temp->next = NULL;
+            if (q0->head == NULL) {
+                q0->head = q0->tail = temp;
+            } else {
+                q0->tail->next = temp;
+                q0->tail = temp;
+            }
+        }
+    }
+}
+
 int main(int argc, char *argv[]) {
     if (argc != 4) {
         printf("Usage: %s <num_cpus> <S_value_usecs> <task_filename>\n", argv[0]);
@@ -344,7 +377,6 @@ TaskNode *temp;
         // Determine if task yields early for I/O
         int random_val = rand() % 100; // 0 to 99
         if (random_val < t->odds_of_io) {
-            // Task does I/O: pick a random time between 0 and run_duration
             if (run_duration > 0) {
                 run_duration = rand() % (run_duration + 1);
             }
@@ -362,7 +394,6 @@ TaskNode *temp;
             // Task is completely finished
             printf("[DONE] Task: %-15s | Final Prio: %d\n", t->name, t->priority);
 
-            // Add to done list
             TaskNode *node = malloc(sizeof(TaskNode));
             node->task = t;
             node->next = NULL;
@@ -380,7 +411,6 @@ TaskNode *temp;
                 }
                 t->time_at_level = 0; // Reset time at new level
             }
-
             // Put it back in the MLFQ
             mlfq_enqueue(&scheduler, t);
         }
