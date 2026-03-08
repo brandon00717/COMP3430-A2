@@ -278,8 +278,98 @@ int main(int argc, char *argv[]) {
     //     }
     // }
 
-    // Clean up memory
-    free_task_list(parsed_list);
+    // MLFQ Loop
+    printf("Parsing tasks from: %s\n", taskFilename);
+    TaskNode *parsed_list = parse_tasks(taskFilename);
+
+    MLFQ scheduler;
+    mlfq_init(&scheduler);
+
+    // 1. Load all non-DELAY tasks into Priority 0
+    TaskNode *current = parsed_list;
+    while (current != NULL) {
+        if (!current->task->is_delay) {
+            current->task->priority = 0;
+            current->task->time_at_level = 0;
+            mlfq_enqueue(&scheduler, current->task);
+        }
+        current = current->next;
+    }
+TaskNode *temp;
+    while (parsed_list != NULL) {
+        temp = parsed_list;
+        parsed_list = parsed_list->next;
+        free(temp); // Freeing the node wrapper, NOT the task
+    }
+
+    // Set up a Done List to collect finished tasks
+    TaskNode *done_head = NULL;
+    TaskNode *done_tail = NULL;
+
+    // Seed random number generator for I/O odds
+    srand(time(NULL));
+
+    printf("\nStarting Single-Threaded MLFQ Simulation...\n");
+
+    // 2. The Scheduling Loop
+    while (!mlfq_is_empty(&scheduler)) {
+        Task *t = mlfq_dequeue(&scheduler);
+
+        // Figure out how long we *want* to run
+        int run_duration = QUANTUM;
+        if (t->remaining_time < run_duration) {
+            run_duration = t->remaining_time;
+        }
+
+        // Determine if task yields early for I/O
+        int random_val = rand() % 100; // 0 to 99
+        if (random_val < t->odds_of_io) {
+            // Task does I/O: pick a random time between 0 and run_duration
+            if (run_duration > 0) {
+                run_duration = rand() % (run_duration + 1);
+            }
+        }
+
+        // Simulate doing the work
+        microsleep(run_duration);
+
+        // Update task stats
+        t->remaining_time -= run_duration;
+        t->time_at_level += run_duration;
+
+        // 3. Process the outcome of the run
+        if (t->remaining_time <= 0) {
+            // Task is completely finished
+            printf("[DONE] Task: %-15s | Final Prio: %d\n", t->name, t->priority);
+
+            // Add to done list
+            TaskNode *node = malloc(sizeof(TaskNode));
+            node->task = t;
+            node->next = NULL;
+            if (!done_head) {
+                done_head = done_tail = node;
+            } else {
+                done_tail->next = node;
+                done_tail = node;
+            }
+        } else {
+            // Task is not done. Check if it needs demotion
+            if (t->time_at_level >= TIME_ALLOTMENT) {
+                if (t->priority < NUM_PRIORITY_LEVELS - 1) {
+                    t->priority++;
+                }
+                t->time_at_level = 0; // Reset time at new level
+            }
+
+            // Put it back in the MLFQ
+            mlfq_enqueue(&scheduler, t);
+        }
+    }
+
+    printf("\nAll tasks completed successfully!\n");
+
+    // Clean up the done list memory
+    free_task_list(done_head);
 
     return 0;
 }
