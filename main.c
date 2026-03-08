@@ -152,6 +152,32 @@ void mlfq_init(MLFQ *mlfq) {
     }
 }
 
+// Enqueue a task into the correct priority queue
+void mlfq_enqueue(MLFQ *mlfq, Task *t) {
+    // Safety check to keep priority within bounds (0 to 3)
+    if (t->priority < 0) t->priority = 0;
+    if (t->priority >= NUM_PRIORITY_LEVELS) t->priority = NUM_PRIORITY_LEVELS - 1;
+
+    TaskNode *node = malloc(sizeof(TaskNode));
+    if (!node) {
+        perror("Memory allocation failed");
+        exit(1);
+    }
+    node->task = t;
+    node->next = NULL;
+
+    TaskQueue *q = &mlfq->queues[t->priority];
+
+    if (q->head == NULL) {
+        q->head = node;
+        q->tail = node;
+    } else {
+        q->tail->next = node;
+        q->tail = node;
+    }
+}
+
+
 int main(int argc, char *argv[]) {
     if (argc != 4) {
         printf("Usage: %s <num_cpus> <S_value_usecs> <task_filename>\n", argv[0]);
