@@ -341,6 +341,8 @@ static void execute_task_quantum(Task *t, unsigned int *seed, int cpuId) {
         clock_gettime(CLOCK_REALTIME, &t->first_run_time);
         t->has_run = 1;
     }
+    printf("CPU %d: %s, Priority: %d, Time Remaining: %d\n",
+           cpuId, t->name, t->priority, t->remaining_time);
     int run_duration = simulate_task_quantum(t, seed);
     t->remaining_time -= run_duration;
     t->time_at_level += run_duration;
