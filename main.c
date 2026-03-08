@@ -311,11 +311,6 @@ int main(int argc, char *argv[]) {
     printf("S value (microseconds): %d\n", sValue);
     printf("Task filename: %s\n", taskFilename);
 
-    // suppress unused warnings for now
-    (void)microsleep;
-    (void)sValue;
-    (void)numCpus;
-
    
 
     // MLFQ Loop
