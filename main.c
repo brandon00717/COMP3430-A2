@@ -177,6 +177,27 @@ void mlfq_enqueue(MLFQ *mlfq, Task *t) {
     }
 }
 
+// Dequeue the highest priority task available
+Task* mlfq_dequeue(MLFQ *mlfq) {
+    // Scan from the highest priority (0) down to lowest (3)
+    for (int i = 0; i < NUM_PRIORITY_LEVELS; i++) {
+        TaskQueue *q = &mlfq->queues[i];
+
+        if (q->head != NULL) {
+            TaskNode *temp = q->head;
+            Task *t = temp->task;
+
+            q->head = q->head->next;
+            if (q->head == NULL) {
+                q->tail = NULL;
+            }
+
+            free(temp); // Free the node, but return the task pointer
+            return t;
+        }
+    }
+    return NULL; // All queues are empty
+}
 
 int main(int argc, char *argv[]) {
     if (argc != 4) {
