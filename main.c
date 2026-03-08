@@ -315,6 +315,12 @@ void* cpuRoutine(void* arg) {
         pthread_mutex_unlock(&scheduler.lock);
 
         if (!t) continue; // Safety check
+        // record first run time for report
+        if (t->has_run == 0) {
+            clock_gettime(CLOCK_REALTIME, &t->first_run_time);
+            t->has_run = 1;
+        }
+
 
         int run_duration = QUANTUM;
         if (t->remaining_time < run_duration) run_duration = t->remaining_time;
