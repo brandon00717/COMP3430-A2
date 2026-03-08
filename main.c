@@ -430,8 +430,7 @@ int main(int argc, char *argv[]) {
     // MLFQ Loop
     printf("Parsing tasks from: %s\n", taskFilename);
     TaskNode *parsed_list = parse_tasks(taskFilename);
-
-    MLFQ scheduler;
+    
     mlfq_init(&scheduler);
 
     // 1. Load all non-DELAY tasks into Priority 0
