@@ -171,6 +171,60 @@ int mlfq_is_empty(MLFQ *mlfq) {
     return 1;
 }
 
+// The task the Reader thread performs
+void* readerRoutine(void* arg) {
+    char* filename = (char*)arg;
+
+    FILE *fp = fopen(filename, "r");
+    if (!fp) {
+        perror("Error opening task file");
+        exit(1);
+    }
+
+    char line[256];
+    while (fgets(line, sizeof(line), fp)) {
+        line[strcspn(line, "\n")] = 0; // Strip newline
+        if (strlen(line) == 0) continue;
+
+        if (strncmp(line, "DELAY", 5) == 0) {
+            int delay_ms;
+            sscanf(line, "DELAY %d", &delay_ms);
+            printf("[READER] Pausing for %d ms...\n", delay_ms);
+            // DELAY is in milliseconds, microsleep needs microseconds
+            microsleep(delay_ms * 1000);
+        } else {
+            Task *t = calloc(1, sizeof(Task));
+            sscanf(line, "%s %d %d %d", t->name, &t->type, &t->remaining_time, &t->odds_of_io);
+
+            t->total_time = t->remaining_time;
+            t->priority = 0;
+            t->time_at_level = 0;
+            t->has_run = 0;
+            t->is_delay = 0;
+
+            // Record exact arrival time for later
+            clock_gettime(CLOCK_REALTIME, &t->arrival_time);
+
+            // Lock the queue, enqueue, wake a CPU, unlock
+            pthread_mutex_lock(&scheduler.lock);
+            mlfq_enqueue(&scheduler, t);
+            pthread_cond_signal(&scheduler.task_available);
+            pthread_mutex_unlock(&scheduler.lock);
+        }
+    }
+
+    fclose(fp);
+
+    // Tell the supervisor and CPUs that the file is fully read
+    pthread_mutex_lock(&scheduler.lock);
+    reader_done = 1;
+    pthread_cond_broadcast(&scheduler.task_available);
+    pthread_mutex_unlock(&scheduler.lock);
+
+    printf("[READER] Finished parsing file. Exiting.\n");
+    return NULL;
+}
+
 // Calculate the difference between two timespecs in microseconds
 static long calc_time_diff_usec(struct timespec start, struct timespec end) {
     long seconds = end.tv_sec - start.tv_sec;
