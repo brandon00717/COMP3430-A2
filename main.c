@@ -310,7 +310,11 @@ static void handle_post_quantum(Task *t, int cpuId) {
         add_to_done_list(t);
     } else {
         if (t->time_at_level >= TIME_ALLOTMENT) {
-            if (t->priority < NUM_PRIORITY_LEVELS - 1) t->priority++;
+            if (t->priority < NUM_PRIORITY_LEVELS - 1) {
+                printf("Task %s demoted to priority %d, allotted time used: %d\n",
+                       t->name, t->priority + 1, t->time_at_level);
+                t->priority++;
+            }
             t->time_at_level = 0;
         }
         mlfq_enqueue(&scheduler, t);
