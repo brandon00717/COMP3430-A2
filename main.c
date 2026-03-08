@@ -19,6 +19,8 @@
 
 #define MAX_NAME_LEN 256
 #define NUM_PRIORITY_LEVELS 4
+#define QUANTUM 50
+#define TIME_ALLOTMENT 200
 
 // Task struct
 typedef struct {
