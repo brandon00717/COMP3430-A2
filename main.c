@@ -247,6 +247,35 @@ int main(int argc, char *argv[]) {
     //     current = current->next;
     // }
 
+    // //-- MLFQ Setup test Test ---------------------------------------------------------------
+    // printf("Parsing tasks from: %s\n", taskFilename);
+    // TaskNode *parsed_list = parse_tasks(taskFilename);
+    //
+    // MLFQ scheduler;
+    // mlfq_init(&scheduler);
+    //
+    // // Load tasks into the MLFQ
+    // TaskNode *current = parsed_list;
+    // int task_counter = 0;
+    //
+    // while (current != NULL) {
+    //     if (!current->task->is_delay) {
+    //         // For testing: artificially assign priorities so we can see if dequeue grabs priority 0 first
+    //         current->task->priority = task_counter % NUM_PRIORITY_LEVELS;
+    //         mlfq_enqueue(&scheduler, current->task);
+    //         task_counter++;
+    //     }
+    //     current = current->next;
+    // }
+    //
+    // printf("\nDequeueing tasks (Should print all Priority 0, then 1, 2, 3):\n");
+    // while (!mlfq_is_empty(&scheduler)) {
+    //     Task *t = mlfq_dequeue(&scheduler);
+    //     if (t) {
+    //         printf("[DEQUEUED] Prio: %d | Name: %s | Length: %d\n", t->priority, t->name, t->remaining_time);
+    //     }
+    // }
+
     // Clean up memory
     free_task_list(parsed_list);
 
