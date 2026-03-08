@@ -338,6 +338,7 @@ void* cpuRoutine(void* arg) {
         tasks_in_flight--;
 
         if (t->remaining_time <= 0) {
+            clock_gettime(CLOCK_REALTIME, &t->completion_time);
             printf("[CPU %d DONE] Task: %-15s | Final Prio: %d\n", myId, t->name, t->priority);
 
             pthread_mutex_unlock(&scheduler.lock);
