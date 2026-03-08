@@ -228,24 +228,24 @@ int main(int argc, char *argv[]) {
     (void)sValue;
     (void)numCpus;
 
-    //-- Task Parser Test --
-    printf("Parsing tasks from: %s\n\n", taskFilename);
-    TaskNode *parsed_list = parse_tasks(taskFilename);
-    TaskNode *current = parsed_list;
-
-    // Print to verify correctness
-    while (current != NULL) {
-        if (current->task->is_delay) {
-            printf("[MARKER] DELAY for %d ms\n", current->task->delay_time);
-        } else {
-            printf("[TASK] Name: %s | Type: %d | Length: %d | IO_Odds: %d\n",
-                   current->task->name,
-                   current->task->type,
-                   current->task->remaining_time,
-                   current->task->odds_of_io);
-        }
-        current = current->next;
-    }
+    // //-- Task Parser Test ---------------------------------------------------------------
+    // printf("Parsing tasks from: %s\n\n", taskFilename);
+    // TaskNode *parsed_list = parse_tasks(taskFilename);
+    // TaskNode *current = parsed_list;
+    //
+    // // Print to verify correctness
+    // while (current != NULL) {
+    //     if (current->task->is_delay) {
+    //         printf("[MARKER] DELAY for %d ms\n", current->task->delay_time);
+    //     } else {
+    //         printf("[TASK] Name: %s | Type: %d | Length: %d | IO_Odds: %d\n",
+    //                current->task->name,
+    //                current->task->type,
+    //                current->task->remaining_time,
+    //                current->task->odds_of_io);
+    //     }
+    //     current = current->next;
+    // }
 
     // Clean up memory
     free_task_list(parsed_list);
