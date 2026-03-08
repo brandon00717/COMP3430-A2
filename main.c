@@ -95,69 +95,6 @@ static void microsleep(unsigned int usecs) {
     } while (nanosleep(&ts, &ts) == -1);
 }
 
-TaskNode* parse_tasks(const char* filename) {
-    FILE *fp = fopen(filename, "r");
-    if (!fp) {
-        perror("Error opening task file");
-        exit(1);
-    }
-    TaskNode *head = NULL;
-    TaskNode *tail = NULL;
-    char line[MAX_NAME_LEN];
-    while (fgets(line, sizeof(line), fp)) {
-        // strip newline character
-        line[strcspn(line, "\n")] = 0;
-        // skip empty lines
-        if (strlen(line) == 0) {
-            continue;
-        }
-        Task *t = calloc(1, sizeof(Task));
-        if (!t) {
-            perror("Error allocating memory for Task");
-            exit(1);
-        }
-        // check if line is delay marker
-        if (strncmp(line, "DELAY", 5) == 0) {
-            t->is_delay = 1;
-            sscanf(line, "DELAY %d", &t->delay_time);
-        } else {
-            t->is_delay = 0;
-            sscanf(line, "%s %d %d %d", t->name, &t->type, &t->remaining_time, &t->odds_of_io);
-            t->total_time = t->remaining_time;
-            t->priority = 0;
-            t->time_at_level = 0;
-            t->has_run = 0;
-        }
-        TaskNode *node = malloc(sizeof(TaskNode));
-        if (!node) {
-            perror("Error allocating memory for TaskNode");
-            exit(1);
-        }
-        node->task = t;
-        node->next = NULL;
-
-        // append to list
-        if (!head) {
-            head = tail = node;
-        } else {
-            tail->next = node;
-            tail = node;
-        }
-    }
-    fclose(fp);
-    return head;
-}
-
-// helper function to free the parsed list
-void free_task_list(TaskNode *head) {
-    TaskNode *current = head;
-    while (current != NULL) {
-        TaskNode *next = current->next;
-        free(current->task);
-        free(current);
-        current = next;
-    }
-}
 
 // Initialize the MLFQ and its synchronization tools
 void mlfq_init(MLFQ *mlfq) {
