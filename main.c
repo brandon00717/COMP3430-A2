@@ -199,6 +199,16 @@ Task* mlfq_dequeue(MLFQ *mlfq) {
     return NULL; // All queues are empty
 }
 
+// Returns 1 if all queues are empty, 0 otherwise
+int mlfq_is_empty(MLFQ *mlfq) {
+    for (int i = 0; i < NUM_PRIORITY_LEVELS; i++) {
+        if (mlfq->queues[i].head != NULL) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
 int main(int argc, char *argv[]) {
     if (argc != 4) {
         printf("Usage: %s <num_cpus> <S_value_usecs> <task_filename>\n", argv[0]);
