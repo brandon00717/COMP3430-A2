@@ -302,7 +302,10 @@ static void handle_post_quantum(Task *t, int cpuId) {
     tasks_in_flight--;
     if (t->remaining_time <= 0) {
         clock_gettime(CLOCK_REALTIME, &t->completion_time);
-        printf("[CPU %d DONE] Task: %-15s | Final Prio: %d\n", cpuId, t->name, t->priority);
+        long turnaround = calc_time_diff_usec(t->arrival_time, t->completion_time);
+        long response = calc_time_diff_usec(t->arrival_time, t->first_run_time);
+        printf("Task %s, Type: %d, Turnaround: %ld usec, Response: %ld usec\n",
+               t->name, t->type, turnaround, response);
         pthread_mutex_unlock(&scheduler.lock);
         add_to_done_list(t);
     } else {
