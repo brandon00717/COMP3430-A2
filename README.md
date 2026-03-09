@@ -10,7 +10,9 @@ To run the simulator, use the following format:
 `./a2q1 <num_cpus> <S_value_usecs> <task_filename>`
 
 Example:
-`./a2q1 4 3200 tasks.txt`
+`./a2q1 4 3200 tasks2.txt`
+
+The task file used for report `tasks2.txt` is also included in submission
 
 ---
 
