@@ -311,8 +311,8 @@ static void handle_post_quantum(Task *t, int cpuId) {
     } else {
         if (t->time_at_level >= TIME_ALLOTMENT) {
             if (t->priority < NUM_PRIORITY_LEVELS - 1) {
-                printf("Task %s demoted to priority %d, allotted time used: %d\n",
-                       t->name, t->priority + 1, t->time_at_level);
+                printf("Task %s demoted to priority %d, Max %d usec allotted time used\n",
+                       t->name, t->priority + 1, TIME_ALLOTMENT);
                 t->priority++;
             }
             t->time_at_level = 0;
