@@ -236,7 +236,7 @@ static void process_input_line(const char *line) {
     if (strncmp(line, "DELAY", 5) == 0) {
         int delay_ms;
         sscanf(line, "DELAY %d", &delay_ms);
-        printf("[READER] Pausing for %d ms...\n", delay_ms);
+        //printf("[READER] Pausing for %d ms...\n", delay_ms);
         // DELAY is in milliseconds, microsleep needs microseconds
         microsleep(delay_ms * 1000);
     } else {
@@ -260,7 +260,7 @@ void* readerRoutine(void* arg) {
     }
     fclose(fp);
     signal_reader_complete();
-    printf("[READER] Finished parsing file. Exiting.\n");
+    //printf("[READER] Finished parsing file. Exiting.\n");
     return NULL;
 }
 
@@ -302,17 +302,18 @@ static void handle_post_quantum(Task *t, int cpuId) {
     tasks_in_flight--;
     if (t->remaining_time <= 0) {
         clock_gettime(CLOCK_REALTIME, &t->completion_time);
-        long turnaround = calc_time_diff_usec(t->arrival_time, t->completion_time);
-        long response = calc_time_diff_usec(t->arrival_time, t->first_run_time);
-        printf("[CPU %d]: Task %s, Type: %d, Turnaround: %ld usec, Response: %ld usec\n",
-               cpuId, t->name, t->type, turnaround, response);
+        //long turnaround = calc_time_diff_usec(t->arrival_time, t->completion_time);
+        //long response = calc_time_diff_usec(t->arrival_time, t->first_run_time);
+        //printf("[CPU %d]: Task %s, Type: %d, Turnaround: %ld usec, Response: %ld usec\n",
+               //cpuId, t->name, t->type, turnaround, response);
+        (void) cpuId;
         pthread_mutex_unlock(&scheduler.lock);
         add_to_done_list(t);
     } else {
         if (t->time_at_level >= TIME_ALLOTMENT) {
             if (t->priority < NUM_PRIORITY_LEVELS - 1) {
-                printf("Task %s demoted to priority %d, Max %d usec allotted time used\n",
-                       t->name, t->priority + 1, TIME_ALLOTMENT);
+                //printf("Task %s demoted to priority %d, Max %d usec allotted time used\n",
+                //       t->name, t->priority + 1, TIME_ALLOTMENT);
                 t->priority++;
             }
             t->time_at_level = 0;
@@ -348,8 +349,8 @@ static void execute_task_quantum(Task *t, unsigned int *seed, int cpuId) {
         clock_gettime(CLOCK_REALTIME, &t->first_run_time);
         t->has_run = 1;
     }
-    printf("CPU %d: %s, Priority: %d, Time Remaining: %d\n",
-           cpuId, t->name, t->priority, t->remaining_time);
+    //printf("CPU %d: %s, Priority: %d, Time Remaining: %d\n",
+           //cpuId, t->name, t->priority, t->remaining_time);
     int run_duration = simulate_task_quantum(t, seed);
     t->remaining_time -= run_duration;
     t->time_at_level += run_duration;
@@ -361,7 +362,7 @@ void* cpuRoutine(void* arg) {
     cpuArgs* args = (cpuArgs*)arg;
     int myId = args->id;
     free(args);
-    printf("CPU %d: Online and ready.\n", myId);
+    //printf("CPU %d: Online and ready.\n", myId);
     unsigned int seed = time(NULL) ^ myId;
     while (cpuKeepAliveFlags[myId]) {
         int should_exit;
@@ -370,7 +371,7 @@ void* cpuRoutine(void* arg) {
         if (!t) continue;
         execute_task_quantum(t, &seed, myId);
     }
-    printf("CPU %d: Shutting down.\n", myId);
+    //printf("CPU %d: Shutting down.\n", myId);
     return NULL;
 }
 
